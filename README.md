@@ -53,6 +53,7 @@ All are personal forks (`Ang-Li-93/*`) pinned to a branch, cloned via SSH.
 - [documents/COMBINE.md](documents/COMBINE.md) — `run_combine.sh`: CMS Combine via the FCCSW Singularity image
 - [documents/MAPS_PIXESL.md](documents/MAPS_PIXESL.md) — the MAPS vertex → PixESL full-sim workflow (`setup_MAPS.sh`, `fcc_maps_wrapper_pixesl/`)
 - [documents/BIB_IPC_WALKTHROUGH.md](documents/BIB_IPC_WALKTHROUGH.md) — hands-on run book for the IPC background chain: environment, one crossing through ddsim and the converter by hand, condor production, radius variants, plots, where the study stands
+- [documents/BIB_SR_WALKTHROUGH.md](documents/BIB_SR_WALKTHROUGH.md) — hands-on run book for the synchrotron-radiation background chain: hepevt samples and their per-file weights, chunked ddsim production, central-sample mirror and conversion, normalisation to per-BX rates
 - [documents/BIB_STUDIES.md](documents/BIB_STUDIES.md) — beam-induced background for MAPS/PixESL: BIB sources explained, GHC vs LCC lattices, the local MDI data mirror, bib-studies tooling, sim recipe
 - [documents/MAPS_GUN.md](documents/MAPS_GUN.md) — particle-gun samples for the AI tracking studies: gun → PixESL chain, verified ddsim gun semantics (|p| vs energy, flat-in-θ), seed/BX bookkeeping, condor production
 - [documents/ZH_XSEC_RUNS.md](documents/ZH_XSEC_RUNS.md) — ZH cross-section runs on SDCC: full run book (stage1 condor → fits), results, systematics, hadronic-channel status

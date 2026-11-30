@@ -123,4 +123,5 @@ analysis/Hbs/mumu/fccee_flavtagging_edm4hep_wc*.onnx
 # Local slide decks (shared externally) and the separate HEP-FCC/bib-studies clone
 /*.pptx
 /*.pdf
+/Presentations/
 bib-studies/

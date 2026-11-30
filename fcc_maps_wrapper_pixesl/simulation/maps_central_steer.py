@@ -12,8 +12,9 @@ Differences vs the physics steering (maps_steer.py):
   - tracker filter "edep0" (keep ANY energy deposit) instead of 1 keV
   - keepAllParticles = True (full MC-particle record for provenance)
   - NO vertex smearing (BIB input files carry their own vertices/timing)
-  - crossingAngleBoost = 0.015 rad: correct for IPC and RB (GuineaPig frame);
-    OVERRIDE to 0 on the CLI for beam-gas/injection/SR (already in lab frame):
+  - crossingAngleBoost = 0.015 rad: correct for IPC and RB (GuineaPig frame)
+    and for the LCC V106.2 SR .hepevt files (see maps_bib_steer.py);
+    OVERRIDE to 0 on the CLI for beam-gas/injection (already in lab frame):
       ddsim ... --crossingAngleBoost 0
 
 Input: GuineaPig .pairs files are read natively (Geant4EventReaderGuineaPig,
@@ -42,8 +43,9 @@ SIM.runType = "batch"
 SIM.physics.list = "FTFP_BERT"
 SIM.physics.rangecut = None
 
-# GuineaPig IPC frame -> detector frame (half crossing angle). For beam-gas /
-# injection / SR override on the CLI: --crossingAngleBoost 0
+# GuineaPig IPC frame -> detector frame (half crossing angle); also needed for
+# the SR .hepevt samples. For beam-gas / injection override on the CLI:
+# --crossingAngleBoost 0
 SIM.crossingAngleBoost = 0.015  # rad
 
 # NO vertex smearing / offset: BIB files carry their own vertices and timing.

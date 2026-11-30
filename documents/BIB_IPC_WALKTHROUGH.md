@@ -64,7 +64,8 @@ Where things live:
 | geometry | `$REPO/k4geo/FCCee/BNL_MAPS/compact/MAPS_o1_v01/` (git submodule, fork Ang-Li-93/k4geo) |
 | raw inputs | `$STORE/BIB/` (mirror of `/eos/project/f/fcc-ee-mdi/BIB`, read-only) and `$STORE/BIB_central/` |
 | bulk outputs | `$STORE/BIB_derived/{sim,convert,truth}/<production>/` |
-| merged CSVs, plots | `$REPO/outputs/BIB/` (git-ignored) |
+| merged CSVs, plots | `$REPO/outputs/BIB/` (git-ignored; since 2026-11-06 own-ddsim results only, see its `README.md`) |
+| archived central-sample / GHC-era results | `$STORE/BIB_derived/archive/outputs_BIB_2026-11-06/{trackA,outdated}/` |
 | published copies | https://angli-share.web.cern.ch/FCC/MAPS/BIB_IPC_LCC/ |
 | the official tooling | `$REPO/bib-studies/` (clone of HEP-FCC/bib-studies with a 6-line MAPS patch) |
 
@@ -320,7 +321,7 @@ inner-barrel excess over the central files that is common-mode between variants.
 Three plot families, all on the merged CSVs or the sim files:
 
 ```bash
-CSV=outputs/BIB/pixesl_ipc_LCC_V106p2_central         # baseline (strict + _extended)
+CSV=$STORE/BIB_derived/archive/outputs_BIB_2026-11-06/trackA/pixesl_ipc_LCC_V106p2_central   # baseline (strict + _extended); own-sim CSVs are in outputs/BIB/
 python3 fcc_maps_wrapper_pixesl/analysis/summarize_pixesl_hits.py ${CSV}.csv
 python3 fcc_maps_wrapper_pixesl/analysis/plot_pixesl_hits.py ${CSV}.csv --outdir outputs/BIB/plots_test
 python3 fcc_maps_wrapper_pixesl/analysis/plot_readout_metrics.py ${CSV}_extended.csv \
@@ -337,7 +338,7 @@ the ALLEGRO decoder (`bib-studies/python/MAPS.py`):
 
 ```bash
 export PYTHONPATH=$PWD/bib-studies/python:$PYTHONPATH
-DICT=outputs/BIB/bibstudies_LCC/MAPS_o1_v01_DetectorDimensions.json   # made once with (writes into the cwd, ~1 min):
+DICT=outputs/BIB/geometry/MAPS_o1_v01_DetectorDimensions.json   # made once with (writes into the cwd, ~1 min):
 #   python3 bib-studies/plotting/xml2json.py -d $REPO/k4geo/FCCee/BNL_MAPS/compact/MAPS_o1_v01/MAPS_o1_v01_BIB_v2.xml
 mkdir -p outputs/BIB/bibstudies_test && cd outputs/BIB/bibstudies_test
 python3 $REPO/bib-studies/plotting/drawhits.py -i $OUTDIR/sim -n -1 -e 1 -s VertexBarrel \
@@ -376,8 +377,9 @@ central conventions (1 keV per-step cut, 1 MeV particle-storage threshold), so w
 
 Same chain with `SRCDIR=$STORE/BIB/GHC/V24.4/IPC/Z` (layout `data<bx>/pairs.pairs`,
 auto-detected), `COMPACT=.../MAPS_o1_v01_BIB.xml` (v1 MDI) and the vertex reset on
-(`VTXRESET=1`, automatic for that layout). Results: `outputs/BIB/pixesl_ipc_GHC_V24p4_Z*.csv`,
-share folder `BIB_IPC/`. Label them "GHC V24.4 IPC @ Z, raw SIM hits, no threshold".
+(`VTXRESET=1`, automatic for that layout). All local GHC results (production tree, CSVs,
+plots) were deleted on 2026-11-06; the published copy in share folder `BIB_IPC/` and the raw
+input mirror `$STORE/BIB/GHC/` remain. Label them "GHC V24.4 IPC @ Z, raw SIM hits, no threshold".
 
 ## 10. Publishing
 
@@ -403,12 +405,12 @@ xrdcp -f documents/BIB_IPC_WALKTHROUGH.md root://eosuser.cern.ch//eos/user/l/lia
 # -> https://angli-share.web.cern.ch/FCC/MAPS/BIB_IPC_LCC/walkthrough/
 ```
 
-The 3D displays (`outputs/BIB/displays3d/`: top `README.md`, one folder `BX<id>/` per crossing
-with its own `README.md` and the two PDFs) go to `BIB_IPC_LCC/displays3d/` with the same layout,
-so every folder page shows its README above the files:
+The 3D displays (archived at `$STORE/BIB_derived/archive/outputs_BIB_2026-11-06/trackA/displays3d/`:
+top `README.md`, one folder `BX<id>/` per crossing with its own `README.md` and the two PDFs) go to
+`BIB_IPC_LCC/displays3d/` with the same layout, so every folder page shows its README above the files:
 
 ```bash
-SRC=outputs/BIB/displays3d; DST=/eos/user/l/lia/www/FCC/MAPS/BIB_IPC_LCC/displays3d; X=root://eosuser.cern.ch
+SRC=$STORE/BIB_derived/archive/outputs_BIB_2026-11-06/trackA/displays3d; DST=/eos/user/l/lia/www/FCC/MAPS/BIB_IPC_LCC/displays3d; X=root://eosuser.cern.ch
 xrdfs $X mkdir -p $DST && xrdcp -f $SRC/README.md $X/$DST/README.md
 for d in $SRC/BX*/; do b=$(basename $d); xrdfs $X mkdir -p $DST/$b; for f in $d*; do xrdcp -f $f $X/$DST/$b/$(basename $f); done; done
 # -> https://angli-share.web.cern.ch/FCC/MAPS/BIB_IPC_LCC/displays3d/
@@ -431,7 +433,7 @@ Open, in the order they block each other:
 
 1. **Radius scan** (section 7): geometries, configs and dry-run submit files exist;
    nothing simulated. First run r130 (closure against the July validation batch) and
-   one other radius on 400 BX, compare L3/L4 hits per cm2 per BX at 25 um.
+   one other radius on 400 BX, compare L3/L4 hits per BX per cm2 at 25 um.
 2. **Send `BIB_MDI_V2_UPSTREAM_NOTE.md`** to A. Ciarma / J. Eysermans / A. Ilg
    (Geant4 hangs, 4 % missing central crossings, the doubled `SIM.filter.tracker`).
    Their answer decides whether the baseline should be re-simulated with `edep0`.
@@ -441,11 +443,19 @@ Open, in the order they block each other:
    Would settle the +9/+23/+34 % inner-barrel excess.
 4. PixESL readout study on the stream; physics + BIB overlay with the Z->qq CSV
    (same address convention, so a concatenation with a BX window); other sources
-   (SR, beam-gas, radiative Bhabha: `.hepevt` inputs, boost 0 for beam-gas/SR).
+   (beam-gas, radiative Bhabha: `.hepevt` inputs, boost 0 for beam-gas; SR is done,
+   with the boost of 0.015 kept, see [BIB_SR_WALKTHROUGH.md](BIB_SR_WALKTHROUGH.md)).
 5. Physics open point: how much of the soft-photon component depends on sensor
    thickness, the Auger setting and the beam-pipe CAD model (needs a full-truth
    re-simulation with `userParticleHandler = ""`, because `keepAllParticles = True`
    alone stores nothing extra).
+
+Since then (2026-11-08): the full own-ddsim IPC production ran with the commands of section 6
+(`$STORE/BIB_derived/sim/IPC_LCC_V106p2/`, NBX = 10, 19,641 of 20,501 crossings, 860 lost to the
+known hangs; merged CSVs `outputs/BIB/pixesl_ipc_LCC_V106p2*`). With a 1 keV threshold it gives
+0.272 / 0.484 fired pixels per BX on L3 / L4, 1.05 / 1.09 times the central sample, and the
+inner-barrel excess of item 3 shrinks to about 10 % on full statistics. The SR core and halo
+samples went through the same chain. Numbers: `BIB_STUDIES.md` §12.
 
 ## 12. Gotchas, shortest form
 
