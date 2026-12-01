@@ -35,3 +35,12 @@ For the reference e⁻-gun file the wrapper barrel sees ~1.5 hits/event; for a r
 Z-inclusive sample expect higher multiplicity. qin should peak around the MIP value
 for 50 µm Si (~4000 e⁻, i.e. ~80 e/µm), with a Landau tail. h_time is dominated by
 time-of-flight to r ≈ 2040 mm (~6.8 ns) plus a spread from secondaries.
+
+## Beam-background (BIB) tools
+Run books: `documents/BIB_IPC_WALKTHROUGH.md` (section 8) and `documents/BIB_SR_WALKTHROUGH.md` (sections 7-7.2).
+- `sr_rates.py` — per-layer MAPS rates of a weighted sample (SR core / halo) from a merged `_extended.csv`:
+  counts × weight × ntot / files processed.
+- `hits_per_layer.py` — hits and fired pixels per BX in the five vertex-barrel layers from the sim files, per cm²
+  and per sensor, for a ladder of thresholds (`scan`, `plot`, `compare`, `sensors`, `map`); writes
+  `outputs/BIB/hits_per_layer/`.
+- `stage_bib_lcc.py`, `publish_bib_lcc.sh` — assemble and upload the share-site tree `FCC/MAPS/BIB_LCC/`.

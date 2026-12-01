@@ -16,8 +16,10 @@ from pptx.oxml import parse_xml
 WS = Path("/gpfs/mnt/gpfs01/usfcc/ali3/FCCWorkplace")
 TEMPLATE = WS / "2026_08_04_MAPS.pptx"
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else WS / "2026_10_06_MAPS.pptx"
-P_TRUTH = WS / "outputs/BIB/plots_LCC_truth"
-P_BIBS = WS / "outputs/BIB/bibstudies_LCC_labelled"
+# moved out of outputs/BIB on 2026-11-06 (track-A results archived)
+ARCH = Path("/gpfs/mnt/gpfs01/usfcc/MAPS_storage/BIB_derived/archive/outputs_BIB_2026-11-06/trackA")
+P_TRUTH = ARCH / "plots_LCC_truth"
+P_BIBS = ARCH / "bibstudies_LCC_labelled"
 P_DISP = WS / "fcc_maps_wrapper_pixesl/results/bib_ipc_lcc_truth/event_displays"
 
 TEAL = RGBColor(0x10, 0x5C, 0x78)      # theme accent1

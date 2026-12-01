@@ -50,8 +50,10 @@ cat > "$SUBFILE" <<EOF
 universe                = vanilla
 executable              = ${RUNNER}
 arguments               = \$(Process) ${NPER} ${CARD} ${COMPACT} ${STEERING} ${OUTDIR} ${SEED_BASE}
+initialdir              = ${LOGDIR}
 should_transfer_files   = NO
 getenv                  = False
+environment             = ""
 request_cpus            = 1
 request_memory          = ${REQUEST_MEMORY}
 request_disk            = ${REQUEST_DISK}

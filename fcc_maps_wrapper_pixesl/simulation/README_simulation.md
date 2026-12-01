@@ -19,6 +19,8 @@ the CLI SIGSEGVs ddsim):
 | particle gun | `maps_gun_steer.py` | 1 keV | FTFP_BERT | `run_particle_gun.sh` (local) |
 | qq physics (WHIZARD) | `maps_steer.py` | 1 keV | FTFP_BERT | `run_chunk.sh` + `submit_ddsim_condor.sh` + `harvest_pixesl.sh` |
 | BIB (GuineaPig/hepevt) | `maps_bib_steer.py` | edep0 | FTFP_BERT_EMZ | `run_bib_chunk.sh` + `submit_bib_condor.sh` + `harvest_bib.sh` |
+| BIB SR (hepevt, chunked) | `maps_bib_steer.py` | edep0 | FTFP_BERT_EMZ | `run_sr_chunk.sh` + `submit_sr_condor.sh` + `harvest_bib.sh` (`PREFIX=chunk`) |
+| central sample conversion (no Geant4) | – | central 1 keV | – | `run_central_convert.sh` + `submit_central_convert.sh` + `harvest_bib.sh`; mirror with `mirror_central_sample.sh` |
 
 ## 1. Particle gun (local, end-to-end to PixESL CSV)
 ```bash
@@ -44,11 +46,25 @@ channels FATAL in full sim) + ddsim per chunk; vertex smearing at ddsim level
 (`SIM.vertexSigma`), crossing-angle boost 0.015. See `documents/` and the
 script headers for the full run book.
 
+**2026-11-09, background-matched signal:** for comparisons with the SR/IPC productions the qq sample is simulated with
+`maps_signal_bibcfg_steer.py` (= `maps_bib_steer.py` settings + luminous-region smearing) on `MAPS_o1_v01_BIB_v2.xml`:
+`NEVENTS=10000 NPER=100 COMPACT=.../MAPS_o1_v01_BIB_v2.xml STEERING=.../maps_signal_bibcfg_steer.py bash submit_ddsim_condor.sh --submit`
+(cluster 606; the earlier 1 keV-cut production in the same folder was deleted). Per-layer hits: `analysis/hits_per_layer.py`.
+
 ## 3. BIB production (condor)
 Per-BX jobs over the mirrored MDI samples
 (`/gpfs/mnt/gpfs01/usfcc/MAPS_storage/BIB/`): vertex reset (pre-2026 files) +
 ddsim on the CAD-beampipe geometry + conversion with `--bx-offset <bx>`.
 Precision-EM recipe per HEP-FCC/bib-studies. See `run_bib_chunk.sh` header.
+
+## 4. SR production and central samples (condor)
+Synchrotron-radiation files are one event each but cost ~5 min of ddsim start-up,
+so `run_sr_chunk.sh` concatenates NPER `.hepevt` files into one multi-event input,
+runs ddsim once and rewrites the CSV BX column to the generator file ids
+(`.ids` sidecar). `mirror_central_sample.sh <SAMPLE>` copies a central ALLEGRO
+sample from eospublic; `submit_central_convert.sh` runs the converter over it.
+Weights / per-BX normalisation: `analysis/sr_rates.py` and
+`documents/BIB_SR_WALKTHROUGH.md`.
 
 ## Inspecting sim output
 ```bash
