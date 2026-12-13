@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-slide version for 6 Oct 2026: rebuild slide 2 of 2026_10_06_MAPS_short.pptx (Ang's cut-down deck) as a self-contained answer. Same venv as build_bib_followup_deck.py plus matplotlib (formulas via bib_formula_png.py); writes 2026_10_06_MAPS_short_v2.pptx."""
+"""One-slide version for 6 Oct 2026: rebuild slide 2 of Presentations/MAPS/2026_10_06/2026_10_06_MAPS_short.pptx (Ang's cut-down deck) as a self-contained answer. Same venv as build_bib_followup_deck.py plus matplotlib (formulas via bib_formula_png.py); writes 2026_10_06_MAPS_short_v2.pptx next to it."""
 import sys, re
 from pathlib import Path
 src = open(Path(__file__).with_name("build_bib_followup_deck.py"), encoding="utf8").read()
@@ -19,8 +19,8 @@ def set_bullet(p, level=0):  # three levels: diamond, arrow, dash (overrides the
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
 
-IN = WS / "2026_10_06_MAPS_short.pptx"
-OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else WS / "2026_10_06_MAPS_short_v2.pptx"
+IN = WS / "Presentations/MAPS/2026_10_06/2026_10_06_MAPS_short.pptx"
+OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else WS / "Presentations/MAPS/2026_10_06/2026_10_06_MAPS_short_v2.pptx"
 prs = Presentation(str(IN))
 s = prs.slides[1]
 

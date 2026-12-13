@@ -13,8 +13,8 @@
      presented deck has an extra slide (the geometry table).
      Suggested footer: "IPC @ Z · LCC V106.2 · central mdi_v2 simulation · 19,673 BX · SimTrackerHits, 1 keV simulation cut"
      NOT "no threshold": see slide 5.
-     Built deck: 2026_10_06_MAPS.pptx (+ .pdf render) at the workspace root, generated from this file by
-     documents/build_bib_followup_deck.py on the BNL template 2026_08_04_MAPS.pptx; the appendix is slides 14-15. -->
+     Built deck: Presentations/MAPS/2026_10_06/2026_10_06_MAPS.pptx (+ .pdf render; folder is git-ignored), generated from this file by
+     documents/build_bib_followup_deck.py on the BNL template Presentations/MAPS/2026_08_04/2026_08_04_MAPS.pptx; the appendix is slides 14-15. -->
 
 ## Slide 1 — Title
 Beam-induced background for the MAPS vertex demonstrator — answers to the 4 Aug comments

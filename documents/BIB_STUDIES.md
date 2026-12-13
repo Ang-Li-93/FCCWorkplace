@@ -649,7 +649,8 @@ sensor and for a threshold ladder (0, 50, 100, 150, 200, 278, 400, 500, 700, 100
 six to ten steps the same day; comparison plots at none / 100 / 278 / 500 electrons, `compare/scan_*` over the whole ladder;
 a hit passes on its own eDep, a pixel on the energy summed over its hits). Plots: `<tag>/h_{hits,fired_pixels}_per_BX_per_cm2_x_layer`
 (layer average, shaded 10-90% range of the sensors, hottest sensor), and every comparison plot for every
-threshold in `compare/` (`thr0_none` = no threshold). Fired pixels per BX per cm², no threshold:
+threshold in `compare/` (`thr0_none` = no threshold; since 2026-12-02 one plot per quantity, without threshold,
+`compare/<quantity>`, and the ladder goes on to 100 keV in `compare/scan_wide_*`). Fired pixels per BX per cm², no threshold:
 
 | layer | SR halo average | halo 10-90% of sensors | halo hottest sensor | SR core average | IPC average | IPC hottest sensor |
 |---|---|---|---|---|---|---|
