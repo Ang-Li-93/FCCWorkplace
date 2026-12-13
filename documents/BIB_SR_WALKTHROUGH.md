@@ -320,7 +320,8 @@ python3 $H plot --tag ipc --short "IPC" --subtitle "LCC V106.2 @ Z" --label "IPC
 python3 $H scan $STORE/generation/edm4hep/winter2023/wzp6_ee_qq_ecm91p2 --tag qq      # physics signal (see below)
 python3 $H plot --tag qq --events-per-bx 1.15e-3 --short "Z→qq" --subtitle "ee→qq at 91.2 GeV, background settings" \
         --label "ee→qq at 91.2 GeV, own ddsim with the background settings (maps_signal_bibcfg_steer.py, BIB_v2 beam pipe)"
-python3 $H compare --tags sr_halo sr_core ipc qq                # all on one log axis, every threshold, + README.md
+python3 $H compare --tags sr_halo sr_core ipc qq                # all on one log axis, threshold scans, + README.md
+                                                                # (with the beam-loss sources: BIB_LOSSES_WALKTHROUGH.md, section 7)
 python3 $H sensors $SIM/SR_halo_LCC_V106p2/sim                 # once: mean hit position of every sensor (12 min)
 python3 $H map --tag sr_halo --subtitle "LCC V106.2 @ Z, one beam"   # z-phi map of the sensors, relative to the layer average
 python3 $H map --tag ipc --subtitle "LCC V106.2 @ Z"                 # (the core sample has too few hits for a map)
@@ -333,12 +334,22 @@ Output in `outputs/BIB/hits_per_layer/` (`.png` and `.pdf`, transparent backgrou
   is printed, or the marker hollow in the comparison, below 20 raw counts, where it is counting noise);
 - `<tag>/h_avg_{hits,firing_cells}_x_layer_thresholds`: the per-layer counts for several thresholds in one figure
   (`plot --plot-thresholds`); `<tag>/hits_per_layer.{md,csv}`: all numbers (the tables also give the `--thr-kev` threshold);
-- `compare/<quantity>_thr<n>_<threshold>`: all samples on one log axis, one file per plotted threshold (`thr0_none` =
-  no threshold; default none, 100, 278, 500 electrons = 0, 0.36, 1.0, 1.8 keV, `compare --plot-thresholds`), same axis
-  range within a quantity; `compare/thresholds_*`: one panel per sample with the plotted thresholds overlaid;
-  `compare/scan_*`: counts against threshold over the whole ladder of the scan (0, 50, 100, 150, 200, 278, 400, 500, 700,
-  1000 electrons; `scan --thresholds-kev` changes it), one panel per layer, per layer and per cm², absolute and relative
-  to the no-threshold value; `README.md`: all tables.
+- `compare/<quantity>`: all samples on one log axis, no threshold (quantities `hits_per_layer`, `fired_pixels_per_layer`,
+  `hits_per_BX_per_cm2`, `fired_pixels_per_BX_per_cm2`). One plot per quantity is enough: thresholds up to 1000 electrons
+  change the counts by less than 3 %, except SR, which loses one third at the first step (50 electrons) and is flat
+  after it. `compare --plot-thresholds 0 0.36 1 1.8` gives one file per threshold (`<quantity>_thr<n>_<threshold>`) and
+  the overlays `compare/thresholds_*` if they are wanted.
+- `compare/scan_*`: counts against threshold over the sensor range of the ladder (0, 50, 100, 150, 200, 278, 400, 500,
+  700, 1000 electrons = 0 to 3.6 keV), one panel per layer, per layer and per cm², absolute and relative to the
+  no-threshold value; `README.md`: all tables.
+- The scan ladder goes on above the sensor range, 5, 7, 10, 15, 20, 30, 40, 50, 70, 100 keV, only to show where the counts
+  fall (`scan --thresholds-kev` changes the ladder): `compare/scan_wide_*` has the whole ladder on a keV axis (linear below
+  0.1 keV, log above; a dotted drop to a triangle on the axis marks the first threshold at which a sample has no count
+  left). Fired pixels left, five layers summed, at 10 keV / 100 keV:
+  SR halo 47 % / 0.5 %, SR core 52 % / 0.2 %, IPC 95 % / 10 %, Z→qq 95 % / 3 %, beam-gas and Touschek 95 % / 18 %.
+  Up to 10 keV only SR moves; above, the Z→qq signal falls faster than IPC and the beam losses, because the deposit in
+  a fired pixel is typically 10-35 keV. So a threshold up there removes SR but costs signal more than it costs the
+  other backgrounds.
 - `<tag>/map_fired_pixels_per_BX_per_cm2`: each sensor in z and φ, coloured by its rate relative to the layer average.
 A hit passes a threshold on its own eDep, a pixel on the energy summed over its hits in the event.
 A physics sample (`--events-per-bx`) is plotted per event in its own folder; in the comparison it appears twice, solid =

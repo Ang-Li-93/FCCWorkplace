@@ -19,6 +19,10 @@ Normalisation to one bunch crossing (BX)
   IPC  one event = one bunch crossing             per BX = total / events
   SR   one event = one generator file; all NTOT files weighted with W are one bunch
        passage of ONE beam                        per BX = total x W x NTOT / events
+  beam losses (beam-gas, Touschek)  one event = one lost particle drawn in proportion to its
+       rate; a source is the sum of several productions p (regions along the beam line, the two
+       beams), each standing for w_p lost particles per BX:
+                                                  per BX = sum_p total_p x w_p / events_p   ('combine')
 Errors: spread of the per-event counts for the layer totals, sqrt(raw count) for the
 hottest sensor (which is biased high when it holds few raw counts).
 
@@ -37,6 +41,10 @@ hottest sensor (which is biased high when it holds few raw counts).
   # 4) where the hot sensors are: sensor positions once (from a sample that hits every sensor), then z-phi maps
   python3 hits_per_layer.py sensors $STORE/BIB_derived/sim/SR_halo_LCC_V106p2/sim
   python3 hits_per_layer.py map --tag sr_halo
+  # 5) beam losses: scan every production, sum them with their weights, then plot the sum like any other tag
+  #    (analysis/loss_per_layer.sh does this for all sources, weights from the generation logs)
+  python3 hits_per_layer.py combine --tag touschek --parts loss_parts/touschek_eplus_up_LCC_V106p2=0.001682 ...
+  python3 hits_per_layer.py plot --tag touschek --short "Touschek" --subtitle "LCC V106.2 @ Z, both beams"
 Figures are written as PNG, PDF and SVG with a transparent background unless --opaque is given.
 """
 from __future__ import annotations
@@ -54,16 +62,31 @@ CID = f"{COLL}/{COLL}.cellID"
 EDEP = f"{COLL}/{COLL}.eDep"
 DEFAULT_ENCODING = "system:5,side:-2,layer:5,module:12,sensor:8,x:32:-16,y:-16"
 NL = 5                                        # vertex-barrel layers 0-4
-THRESHOLDS_KEV = (0.0, 0.18, 0.36, 0.54, 0.72, 1.0, 1.44, 1.8, 2.52, 3.6)   # 0/50/100/150/200/278/400/500/700/1000 electrons
-PLOT_THRESHOLDS_KEV = (0.0, 0.36, 1.0, 1.8)   # per-threshold comparison plots (none, 100, 278, 500 electrons); the scan plots use all
+# scan ladder: 0/50/100/150/200/278/400/500/700/1000 electrons (realistic thresholds), then 5-100 keV to show where the
+# deposits end (typical deposit 10-35 keV; SR has nothing above 100-200 keV), about seven points per decade. The index
+# of a threshold is part of the plot file names: keep the first ten (the electron range) where they are.
+THRESHOLDS_KEV = (0.0, 0.18, 0.36, 0.54, 0.72, 1.0, 1.44, 1.8, 2.52, 3.6,
+                  5.0, 7.0, 10.0, 15.0, 20.0, 30.0, 40.0, 50.0, 70.0, 100.0)
+STD_MAX_KEV = 3.6                             # 'scan_*' plots and the common axis of the standard comparison plots stop here
+PLOT_THRESHOLDS_KEV = (0.0, 0.36, 1.0, 1.8)   # thresholds overlaid in the '_thresholds' plot of one sample (none, 100, 278, 500 electrons)
+COMPARE_THRESHOLDS_KEV = (0.0,)               # per-layer comparison plots: no threshold only; the scan plots show the rest
 EV_PER_PAIR = 3.6
 BX_RATE_MHZ = 37.04                           # bunch-crossing rate, LCC V106 at the Z (11,200 bunches x 3307 Hz)
 LOW32 = np.uint64(0xFFFFFFFF)                 # system, side, layer, module, sensor = one sensor
 INK, GRID = "#0b0b0b", "#d9d8d2"
-SERIES = ("#2a78d6", "#eb6834", "#1baf7a")    # validated categorical slots 1-3 (dataviz reference palette)
+# categorical slots 1-6 in the fixed order of the dataviz reference palette (blue, orange, aqua, yellow, magenta, green);
+# validated for lines (adjacent pairs) on white. Not separable by colour alone for all pairs: every curve of the
+# comparison plots also has its direct label, and the samples are listed in the order they lie on the plot.
+SERIES = ("#2a78d6", "#eb6834", "#1baf7a", "#f2a600", "#ee7fac", "#008a17")
 SIGNAL = "#52514e"                            # physics signal: neutral ink, solid = one event, dashed = average per BX
 ORDINAL = ("#86b6ef", "#6da7ec", "#5598e7", "#3987e5", "#2a78d6", "#256abf", "#1c5cab", "#184f95", "#104281", "#0d366b")  # one hue, light -> dark
 THR_COLORS = ("#52514e", "#2a78d6", "#eb6834", "#1baf7a")   # up to four thresholds: ink for 'no threshold', then the three validated hues
+# five thresholds: five hues, light -> dark with the threshold; every pair is separable on white, also with a colour
+# vision deficiency (validate_palette --pairs all: worst pair dE 18.4 simulated, 19.7 normal)
+THR_COLORS5 = ("#00addc", "#eb6834", "#b72467", "#6a4ce2", "#0b0b0b")
+# six: green before the last one. Neighbours in the threshold order stay separable (validate_palette, adjacent pairs: worst
+# dE 19.0 simulated); green and orange are not separable with a protan deficiency, but they are never neighbours in the stack
+THR_COLORS6 = THR_COLORS5[:4] + ("#008a17",) + THR_COLORS5[4:]
 
 
 def avg_label(m) -> str:
@@ -72,9 +95,11 @@ def avg_label(m) -> str:
 
 
 def thr_colors(n: int):
-    """Colours for n overlaid thresholds: distinct hues up to four, the one-hue ramp beyond."""
+    """Colours for n overlaid thresholds: distinct hues up to six, the one-hue ramp beyond."""
     if n <= len(THR_COLORS):
         return list(THR_COLORS[:n])
+    if n in (len(THR_COLORS5), len(THR_COLORS6)):
+        return list(THR_COLORS5 if n == len(THR_COLORS5) else THR_COLORS6)
     return [ORDINAL[int(round(i * (len(ORDINAL) - 1) / max(n - 1, 1)))] for i in range(n)]
 LAYER_AXIS = "vertex-barrel layer (0-2 inner barrel, 3-4 MAPS)"
 # MAPS_o1_v01 vertex barrel: sensors per layer, sensitive area per sensor [cm2], pixels per sensor
@@ -152,6 +177,7 @@ def scan_file(path: str):
         return path, None, f"{type(exc).__name__}: {exc}"
     thr = _CFG["thr"]; nk = len(thr)
     s = np.zeros((nk, 2, NL)); s2 = np.zeros((nk, 2, NL)); other = 0
+    hit = np.zeros(NL + 1)                               # events with a hit in layer 0..4, and in any layer
     sens: dict[int, np.ndarray] = {}
     for cid, ed in zip(a[CID], a[EDEP]):
         if len(cid) == 0:
@@ -173,9 +199,10 @@ def scan_file(path: str):
                         row = sens[key] = np.zeros((nk, 2))
                     row[k, q] += cnt
         s += c; s2 += c * c
+        hit[:NL] += c[0, 0] > 0; hit[NL] += 1
     keys = np.fromiter(sens.keys(), dtype=np.uint64, count=len(sens))
     vals = np.stack(list(sens.values())) if sens else np.zeros((0, nk, 2))
-    return path, (len(a[CID]), s, s2, other, keys, vals), None
+    return path, (len(a[CID]), s, s2, other, keys, vals, hit), None
 
 
 def cmd_scan(args):
@@ -194,7 +221,7 @@ def cmd_scan(args):
     print(f"[scan] {len(files)} files, encoding '{enc}', thresholds {thr} keV, {args.workers} workers")
     nk = len(thr)
     nev = np.zeros(len(files), dtype=np.int64)
-    tot = np.zeros((nk, 2, NL)); s2 = np.zeros((nk, 2, NL)); failed = []; other = 0
+    tot = np.zeros((nk, 2, NL)); s2 = np.zeros((nk, 2, NL)); failed = []; other = 0; hit = np.zeros(NL + 1)
     sens: dict[int, np.ndarray] = {}
     index = {p: i for i, p in enumerate(files)}
     with Pool(args.workers, initializer=_init, initargs=(lf, [t * 1e-6 for t in thr])) as pool:
@@ -203,7 +230,7 @@ def cmd_scan(args):
                 failed.append(f"{path}  {err}")
             else:
                 nev[index[path]] = res[0]
-                tot += res[1]; s2 += res[2]; other += res[3]
+                tot += res[1]; s2 += res[2]; other += res[3]; hit += res[6]
                 for key, row in zip(res[4].tolist(), res[5]):
                     acc = sens.get(key)
                     if acc is None:
@@ -216,9 +243,10 @@ def cmd_scan(args):
     np.savez_compressed(out / "counts.npz", files=np.array([Path(p).name for p in files]), events=nev, total=tot, sum2=s2,
                         thresholds_kev=np.array(thr), sensor_keys=keys,
                         sensor_counts=np.stack([sens[int(k)] for k in keys]) if len(keys) else np.zeros((0, nk, 2)),
-                        other_layers=other, encoding=enc, simdir=str(src))
+                        other_layers=other, encoding=enc, simdir=str(src), events_hit=hit)
     (out / "failed_files.txt").write_text("\n".join(failed) + ("\n" if failed else ""))
     print(f"[scan] events {int(nev.sum())}, unreadable files {len(failed)}, hits outside layers 0-4: {other}, sensors hit: {len(keys)}")
+    print(f"[scan] events with a hit: {int(hit[NL])} (" + "  ".join(f"L{l}={int(v)}" for l, v in enumerate(hit[:NL])) + ")")
     for k, t in enumerate(thr):
         for q in range(2):
             print(f"[scan] thr {t:4g} keV {QNAME[q]:12s} " + "  ".join(f"L{l}={int(v)}" for l, v in enumerate(tot[k, q])))
@@ -231,10 +259,17 @@ def load(outdir: Path, tag: str):
     if "sensor_keys" not in d:
         sys.exit(f"{outdir / tag / 'counts.npz'} was written by an older version: run 'scan' again")
     n = int(d["events"].sum()); tot = d["total"]; enc = str(d["encoding"])
-    return {"events": n, "total": tot, "err": np.sqrt(np.clip(d["sum2"] - tot * tot / max(n, 1), 0, None)),
+    comb = "sensor_var" in d                              # written by 'combine': already per BX, events = 1
+    if comb:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            neff = np.where(d["total_var"] > 0, tot * tot / d["total_var"], 0.0)
+    return {"events": n, "total": tot,
+            "err": d["err"] if comb else np.sqrt(np.clip(d["sum2"] - tot * tot / max(n, 1), 0, None)),
+            "neff": neff if comb else tot,                # equivalent raw counts (binomial and sqrt(N) errors)
             "thr": [float(t) for t in d["thresholds_kev"]], "simdir": str(d["simdir"]),
             "s_layer": bits(d["sensor_keys"], field(enc, "layer")), "s_module": bits(d["sensor_keys"], field(enc, "module")),
-            "s_counts": d["sensor_counts"]}
+            "s_counts": d["sensor_counts"], "s_var": d["sensor_var"] if comb else d["sensor_counts"],
+            "parts": int(d["n_parts"]) if comb else 0, "events_raw": int(d["events_raw"]) if comb else n}
 
 
 def peaks(r, k: int, q: int):
@@ -247,6 +282,19 @@ def peaks(r, k: int, q: int):
             sensor[l] = c.max()
             module[l] = np.bincount(r["s_module"][m], weights=c).max()
     return sensor, module
+
+
+def peak_stat(r, k: int, q: int):
+    """Statistical error (in count units) and equivalent raw count of the hottest sensor of each layer:
+    sqrt(count) and the count for one production, from the weighted variance of that sensor for a combination."""
+    err, neff = np.zeros(NL), np.zeros(NL)
+    for l in range(NL):
+        m = r["s_layer"] == l
+        c = r["s_counts"][m][:, k, q]
+        if c.size and c.max() > 0:
+            i = int(c.argmax()); var = float(r["s_var"][m][i, k, q])
+            err[l] = math.sqrt(var); neff[l] = c[i] ** 2 / var
+    return err, neff
 
 
 def spread(r, k: int, q: int):
@@ -466,6 +514,7 @@ def compare_plot(plt, curves, title, sample, ylabel, ylim, stem, opaque, style_k
     has_signal = any(c["group"] == 1 for c in curves)
     fig, ax = frame(plt, title, sample, right=0.795 if has_signal else 0.86)
     edges = np.arange(-0.5, NL + 0.5, 1.0); x = np.arange(NL)
+    gutter = []
     for c in curves:
         v, e = c["v"], c["e"]
         if not np.isfinite(v).any():
@@ -483,20 +532,38 @@ def compare_plot(plt, curves, title, sample, ylabel, ylim, stem, opaque, style_k
                     ax.errorbar(x[ok], pv[ok], yerr=np.minimum(pe, 0.6 * pv)[ok], fmt="o", ms=8, color=c["color"],
                                 mfc="white" if weak else c["color"], mec=c["color"] if weak else "white", mew=1.5,
                                 ecolor=INK, elinewidth=1.0, capsize=3, zorder=3)
-        if v[NL - 1] > 0:                                # direct label in the right gutter, text in ink
-            ax.annotate(c.get("gutter", c["label"]), xy=(1.0, v[NL - 1]), xycoords=("axes fraction", "data"), xytext=(8, 0),
-                        textcoords="offset points", ha="left", va="center", fontsize=12, color=INK, annotation_clip=False)
+        if v[NL - 1] > 0:                                # direct label in the right gutter (placed below, once the axis is set)
+            gutter.append([c.get("gutter", c["label"]), math.log10(v[NL - 1])])
     groups = [g for g in ([c for c in curves if c["group"] == 0], [c for c in curves if c["group"] == 1]) if g]
+    groups = [g[i:i + 3] for g in groups for i in range(0, len(g), 3)]      # legend rows of at most three entries
     nrow = len(groups) + (1 if style_keys else 0)
     log_axis(ax, *ylim)
     lo_ax = 10 ** math.floor(math.log10(ylim[0]) - 0.3)
     head = 0.078 * nrow + 0.075                          # fraction of the axis height kept free for the legend rows
     ax.set_ylim(lo_ax, ylim[1] * 10 ** (math.log10(ylim[1] / lo_ax) * head / (1 - head)))
     ax.set_ylabel(ylabel, fontsize=15, loc="top", labelpad=12)
-    kw = dict(loc="upper left", frameon=False, fontsize=12.5, handlelength=1.8, columnspacing=1.8, borderaxespad=0.9, labelcolor=INK)
+    # gutter labels: text in ink at the last bin of each curve, pushed apart (order kept) where two curves end close together
+    gutter.sort(key=lambda g: g[1])
+    lo_l, hi_l = (math.log10(t) for t in ax.get_ylim())
+    gap = 0.047 * (hi_l - lo_l)
+    pos = [g[1] for g in gutter]
+    for _ in range(200):
+        moved = False
+        for i in range(len(pos) - 1):
+            d = gap - (pos[i + 1] - pos[i])
+            if d > 1e-9:
+                pos[i] -= d / 2; pos[i + 1] += d / 2; moved = True
+        if not moved:
+            break
+    shift = max(0.0, lo_l + 0.3 * gap - pos[0]) if pos else 0.0          # keep the lowest label on the axis
+    for (text, _), y_ in zip(gutter, pos):
+        ax.annotate(text, xy=(1.0, 10 ** (y_ + shift)), xycoords=("axes fraction", "data"), xytext=(8, 0),
+                    textcoords="offset points", ha="left", va="center", fontsize=12, color=INK, annotation_clip=False)
+    kw = dict(loc="upper left", frameon=False, fontsize=12.5, handlelength=1.6, columnspacing=1.1, borderaxespad=0.9, labelcolor=INK)
     ypos = 1.0
     for g in groups:
-        ax.add_artist(Legend(ax, [Line2D([], [], color=c["color"], ls=c["ls"], lw=2.2) for c in g], [c["label"] for c in g],
+        ax.add_artist(Legend(ax, [Line2D([], [], color=c["color"], ls=c["ls"], lw=2.2) for c in g],
+                             [c["label"] + (": 0" if np.isfinite(c["v"]).all() and not (c["v"] > 0).any() else "") for c in g],
                              bbox_to_anchor=(0.0, ypos), ncol=len(g), **kw))
         ypos -= 0.078
     if style_keys:                                       # last row: what the dots and the shading are
@@ -506,21 +573,31 @@ def compare_plot(plt, curves, title, sample, ylabel, ylim, stem, opaque, style_k
     save(fig, stem, opaque); plt.close(fig)
 
 
-def scan_plots(plt, rows, outdir, sample, opaque):
+def capped(r, tmax):
+    """The sample with its ladder cut at tmax [keV] (for the plots of the standard threshold range)."""
+    k = [i for i, t in enumerate(r["thr"]) if t <= tmax + 1e-9]
+    return {**r, "thr": [r["thr"][i] for i in k], "total": r["total"][k], "err": r["err"][k], "neff": r["neff"][k]}
+
+
+def scan_plots(plt, rows, outdir, sample, opaque, prefix="scan"):
     """Counts against threshold: one panel per layer, one curve per sample (signal: one event solid, BX average dashed);
-    'absolute' on a log axis and 'fraction' = relative to the sample's no-threshold value."""
+    'absolute' on a log axis and 'fraction' = relative to the sample's no-threshold value. A ladder beyond STD_MAX_KEV
+    is drawn in keV on a log axis, with a triangle on the axis where a sample has no count left."""
     from matplotlib.lines import Line2D
+    wide = max(max(r["thr"]) for _, _, r in rows) > STD_MAX_KEV + 1e-9  # ladder beyond 1000 electrons: keV on a log axis
     for q in (1, 0):
         for mode, per_area in (("absolute", False), ("fraction", False), ("absolute", True)):
             fig = plt.figure(figsize=(15.0, 5.8))
             left, gap, total = 0.055, 0.022, 0.925
             w = (total - (NL - 1) * gap) / NL
             handles, labels = [], []
+            any_drop = False
             for l in range(NL):
-                ax = fig.add_axes([left + l * (w + gap), 0.13, w, 0.62])
+                ax = fig.add_axes([left + l * (w + gap), 0.13, w, 0.62 if len(rows) <= 4 else 0.58])
                 ci = 0
+                drops = []                                   # (x, y of the last non-zero point, x of the first zero, colour)
                 for tag, m, r in rows:
-                    thr = r["thr"]; xe = np.array(thr) * 1000 / EV_PER_PAIR          # each sample on its own ladder
+                    thr = r["thr"]; xe = np.array(thr) * (1.0 if wide else 1000 / EV_PER_PAIR)   # each sample on its own ladder
                     v, e = r["total"][:, q, l] * m["scale"], r["err"][:, q, l] * m["scale"]
                     if per_area:
                         v, e = v / AREA_CM2[l], e / AREA_CM2[l]
@@ -529,10 +606,16 @@ def scan_plots(plt, rows, outdir, sample, opaque):
                     color = SIGNAL if sig else SERIES[ci % len(SERIES)]
                     if mode == "fraction":                       # binomial error from the raw counts (the scale cancels)
                         raw = r["total"][:, q, l]
-                        ref = raw[valid][0] if valid.any() and raw[valid][0] > 0 else np.nan
+                        ok = valid.any() and raw[valid][0] > 0
+                        ref = raw[valid][0] if ok else np.nan
                         v = raw / ref
-                        e = np.sqrt(np.clip(v * (1 - v), 0, None) / ref)
+                        e = np.sqrt(np.clip(v * (1 - v), 0, None) / (r["neff"][:, q, l][valid][0] if ok else np.nan))
                     y = np.where(valid, v, np.nan)
+                    nz = np.flatnonzero(np.nan_to_num(y) > 0)
+                    if mode == "absolute" and len(nz) and nz[-1] < len(y) - 1 and not np.isnan(y[nz[-1] + 1:]).any():
+                        drops.append((xe[nz[-1]], y[nz[-1]], xe[nz[-1] + 1], color))
+                    if mode == "absolute":                       # zeros are not on a log axis: end the line at the last count
+                        y = np.where(np.nan_to_num(y) > 0, y, np.nan)
                     curves = [(y, e, "-", f"{m['short']}, one event" if sig else m["short"])]
                     if sig and mode == "absolute":
                         curves.append((y * m["events_per_bx"], e * m["events_per_bx"], (0, (4, 2)), avg_label(m)))
@@ -545,36 +628,67 @@ def scan_plots(plt, rows, outdir, sample, opaque):
                         ci += 1
                 ax.set_title(f"L{l}", fontsize=12.5, loc="left", pad=6)
                 ax.tick_params(direction="in", top=True, right=True, labelsize=11)
-                ax.set_xlim(-40, 1050); ax.set_xlabel("threshold [electrons]", fontsize=12)
+                if wide:                                     # 0 = no threshold stays on the axis (linear below 0.1 keV)
+                    top = max(max(r["thr"]) for _, _, r in rows)
+                    ticks = [t for t in (0, 1, 10, 100, 1000) if t <= top * 1.001]
+                    ax.set_xscale("symlog", linthresh=0.1, linscale=0.45); ax.set_xlim(-0.04, top * 2)
+                    ax.set_xticks(ticks); ax.set_xticklabels([f"{t:g}" for t in ticks]); ax.minorticks_off()
+                    ax.set_xlabel("threshold [keV]", fontsize=12)
+                else:
+                    ax.set_xlim(-40, 1050); ax.set_xlabel("threshold [electrons]", fontsize=12)
                 if mode == "absolute":
                     ax.set_yscale("log"); ax.grid(axis="y", which="major", color=GRID, lw=0.8); ax.set_axisbelow(True)
+                    lo_y, hi_y = ax.get_ylim()
+                    for x1, y1, x0, col in drops:            # zero counts from x0 on: dotted drop to a triangle on the axis
+                        ax.plot([x1, x0], [y1, lo_y], ls=(0, (1, 1.5)), lw=1.6, color=col, zorder=2)
+                        ax.plot([x0], [lo_y], marker="v", ms=9, color=col, mec="white", mew=1.2, clip_on=False, zorder=6)
+                    ax.set_ylim(lo_y, hi_y); any_drop = any_drop or bool(drops)
                 else:
                     ax.set_ylim(0, 1.15); ax.axhline(1.0, color=GRID, lw=0.8, zorder=0)
                 if l == 0:
                     ax.set_ylabel(("SimTrackerHits" if q == 0 else "fired pixels") +
                                   (" per BX per cm²" if per_area else " per BX (whole layer)" if mode == "absolute" else ", fraction of the no-threshold value"), fontsize=12)
-            fig.legend(handles, labels, loc="upper left", bbox_to_anchor=(left, 0.875), ncol=len(handles), frameon=False,
-                       fontsize=12, handlelength=1.8, columnspacing=1.6, labelcolor=INK)
+            if any_drop:
+                handles.append(Line2D([], [], color="#6f6e6a", marker="v", ms=8, mec="white", mew=1.2, ls=(0, (1, 1.5)), lw=1.6))
+                labels.append("no count from this threshold on")
+            fig.legend(handles, labels, loc="upper left", bbox_to_anchor=(left, 0.89), ncol=min(len(handles), 4), frameon=False,
+                       fontsize=12, handlelength=1.8, columnspacing=1.6, labelcolor=INK, labelspacing=0.3)
             fig.text(left, 0.945, f"{QNAME[q].capitalize()}" + (" per BX per cm²" if per_area else "") + " against threshold"
                      + (", relative to no threshold" if mode == "fraction" else ""), fontsize=15.5, fontweight="bold")
             fig.text(left, 0.905, f"{sample}; thresholds on the energy summed in the pixel (hits: energy of the hit)",
                      fontsize=10.5, fontweight="bold", color="#6f6e6a")
-            save(fig, outdir / f"scan_{'fired_pixels' if q else 'hits'}_{'per_BX_per_cm2' if per_area else 'per_layer'}_{mode}", opaque); plt.close(fig)
+            save(fig, outdir / f"{prefix}_{'fired_pixels' if q else 'hits'}_{'per_BX_per_cm2' if per_area else 'per_layer'}_{mode}", opaque); plt.close(fig)
 
 
-def threshold_panels(plt, rows, idx, tlist, q, per_area, outdir, sample, opaque):
-    """One panel per sample, the plotted thresholds overlaid (light = low, dark = high); per cm2 panels on a log axis."""
+def threshold_panels(plt, rows, idx, tlist, q, per_area, outdir, sample, opaque, cols=0):
+    """One panel per sample, the plotted thresholds overlaid (light = low, dark = high); per cm2 panels on a log axis.
+    cols > 0: compact grid of that many columns for a slide (larger type, no numbers on the lines, legend in the free cell;
+    one row when cols >= the number of samples: taller panels, legend in a row above them)."""
     from matplotlib.lines import Line2D
     from matplotlib.ticker import AutoMinorLocator, FuncFormatter
     n = len(rows)
-    fig = plt.figure(figsize=(4.6 * n + 1.0, 6.0))
-    left, gap = 0.06, 0.035
-    w = (0.98 - left - gap * (n - 1)) / n
+    compact = cols > 0
+    ncol = min(cols, n) if compact else n
+    nrow = math.ceil(n / ncol)
+    strip = compact and nrow == 1                       # one wide row for the full width of a slide
+    if strip:
+        fig = plt.figure(figsize=(2.3 * ncol + 0.9, 5.0))
+        left, gap, bottom, vgap, h, fs = 0.055, 0.036, 0.125, 0.0, 0.59, 13.0
+    elif compact:
+        fig = plt.figure(figsize=(2.75 * ncol + 0.9, 2.55 * nrow + 1.25))
+        left, gap, bottom, vgap = 0.085, 0.052, 0.085, 0.105
+        h = (0.86 - bottom - vgap * (nrow - 1)) / nrow
+        fs = 13.0
+    else:
+        fig = plt.figure(figsize=(4.6 * n + 1.0, 6.0))
+        left, gap, bottom, vgap, h, fs = 0.06, 0.035, 0.12, 0.0, 0.63, 12.0
+    w = (0.98 - left - gap * (ncol - 1)) / ncol
     edges = np.arange(-0.5, NL + 0.5, 1.0); x = np.arange(NL)
     cols = thr_colors(len(tlist))
     handles, labels = [], []
     for j, (tag, m, r) in enumerate(rows):
-        ax = fig.add_axes([left + j * (w + gap), 0.12, w, 0.63])
+        rj, cj = divmod(j, ncol)
+        ax = fig.add_axes([left + cj * (w + gap), bottom + (nrow - 1 - rj) * (h + vgap), w, h])
         unit = m.get("unit", "BX")
         vals = []
         for i, t in enumerate(tlist):
@@ -585,11 +699,13 @@ def threshold_panels(plt, rows, idx, tlist, q, per_area, outdir, sample, opaque)
             if per_area:
                 v, e = v / AREA_CM2, e / AREA_CM2
             vals.append((i, v, e))
-            ax.stairs(np.where(v > 0, v, np.nan), edges, baseline=None, color=cols[i], lw=2.0)
+            # compact: the low thresholds are drawn first and wider, so lines that coincide stay visible under the later ones
+            lw = 3.6 - 1.8 * i / max(len(tlist) - 1, 1) if compact else 2.0
+            ax.stairs(np.where(v > 0, v, np.nan) if per_area else v, edges, baseline=None, color=cols[i], lw=lw)
             ax.errorbar(x, v, yerr=np.minimum(e, 0.999 * v) if per_area else e, fmt="o", ms=4, color=cols[i], ecolor=INK, elinewidth=0.9, capsize=2.5)
             if j == 0 or len(handles) < len(tlist):
                 if not any(l_ == ("no threshold" if t == 0 else f"{t * 1000 / EV_PER_PAIR:.0f} e ({t:g} keV)") for l_ in labels):
-                    handles.append(Line2D([], [], color=cols[i], lw=2.0, marker="o", ms=4))
+                    handles.append(Line2D([], [], color=cols[i], lw=lw, marker="o", ms=4))
                     labels.append("no threshold" if t == 0 else f"{t * 1000 / EV_PER_PAIR:.0f} e ({t:g} keV)")
         if not vals:
             continue
@@ -601,7 +717,7 @@ def threshold_panels(plt, rows, idx, tlist, q, per_area, outdir, sample, opaque)
             ax.set_ylim(0, top * 1.28); ax.yaxis.set_minor_locator(AutoMinorLocator())
             ax.yaxis.set_major_formatter(FuncFormatter(lambda v_, _: f"{v_:,.0f}" if top >= 20 else f"{v_:g}"))
         _, v0, e0 = vals[0]; _, v1, e1 = vals[-1]
-        for xi in x:                                      # numbers on the lightest and the darkest line
+        for xi in ([] if compact else x):                 # numbers on the lightest and the darkest line
             ax.annotate(full(v0[xi]), (xi, v0[xi] + e0[xi]), xytext=(0, 5), textcoords="offset points", ha="center", va="bottom", fontsize=8.5, color=INK)
             if len(vals) > 1:
                 below = (v1[xi] > 0) and ((v1[xi] / 3 > ax.get_ylim()[0]) if per_area else (v1[xi] - e1[xi] > 0.12 * top))
@@ -610,15 +726,21 @@ def threshold_panels(plt, rows, idx, tlist, q, per_area, outdir, sample, opaque)
                 else:
                     ax.annotate(full(v1[xi]), (xi, v0[xi] + e0[xi]), xytext=(0, 17), textcoords="offset points", ha="center", va="bottom", fontsize=8.5, color="#6f6e6a")
         ax.set_xlim(-0.5, NL - 0.5); ax.set_xticks(range(NL))
-        ax.tick_params(which="both", direction="in", top=True, right=True, labelsize=11)
-        ax.set_title(m["short"] + (f" (per {unit})" if unit != "BX" else ""), fontsize=12.5, loc="left", pad=6)
-        ax.set_xlabel("layer", fontsize=12)
-        if j == 0:
-            ax.set_ylabel((QAXIS[q] if per_area or q == 0 else "distinct fired pixels") + (" per BX per cm²" if per_area else " per BX (whole layer)"), fontsize=12)
-    fig.legend(handles, labels, loc="upper left", bbox_to_anchor=(left, 0.875), ncol=len(handles), frameon=False, fontsize=12,
-               handlelength=1.8, columnspacing=1.6, labelcolor=INK)
-    fig.text(left, 0.945, f"{QNAME[q].capitalize()}" + (" per BX per cm²" if per_area else " per BX") + ", thresholds compared", fontsize=15.5, fontweight="bold")
-    fig.text(left, 0.905, f"{sample}; threshold on the " + ("energy of the hit" if q == 0 else "energy summed in the pixel") +
+        ax.tick_params(which="both", direction="in", top=True, right=True, labelsize=fs - 1)
+        ax.set_title(m["short"] + (f" (per {unit})" if unit != "BX" else ""), fontsize=fs + 0.5, loc="left", pad=6)
+        if rj == nrow - 1 or j + ncol >= n:               # lowest panel of its column
+            ax.set_xlabel("layer", fontsize=fs)
+        if cj == 0:
+            ax.set_ylabel((QAXIS[q] if per_area or q == 0 else "distinct fired pixels") + (" per BX per cm²" if per_area else " per BX (whole layer)"), fontsize=fs)
+    if compact and n < nrow * ncol:                       # legend in the first free cell of the grid
+        fig.legend(handles, labels, loc="center left", bbox_to_anchor=(left + (n % ncol) * (w + gap) + 0.01, bottom + 0.5 * h), ncol=1,
+                   frameon=False, fontsize=fs, handlelength=1.8, labelspacing=0.55, labelcolor=INK, title="threshold", title_fontsize=fs,
+                   alignment="left")
+    else:
+        fig.legend(handles, labels, loc="upper left", bbox_to_anchor=(left, 0.88 if strip else 0.875), ncol=len(handles), frameon=False,
+                   fontsize=fs if strip else 12, handlelength=1.8, columnspacing=1.6, labelcolor=INK)
+    fig.text(left, 0.955 if compact else 0.945, f"{QNAME[q].capitalize()}" + (" per BX per cm²" if per_area else " per BX") + ", thresholds compared", fontsize=15.5, fontweight="bold")
+    fig.text(left, 0.915 if compact else 0.905, f"{sample}; threshold on the " + ("energy of the hit" if q == 0 else "energy summed in the pixel") +
              "; a physics sample is shown per event", fontsize=10.5, fontweight="bold", color="#6f6e6a")
     save(fig, outdir / f"thresholds_{'hits' if q == 0 else 'fired_pixels'}_{'per_BX_per_cm2' if per_area else 'per_layer'}", opaque); plt.close(fig)
 
@@ -637,6 +759,7 @@ def scan_table(r, scale, q):
 def area_table(r, scale, k, unit="BX"):
     """Markdown rows: densities, per-sensor and per-module numbers for threshold index k."""
     hs, _ = peaks(r, k, 0); ps, pmod = peaks(r, k, 1)
+    _, pn = peak_stat(r, k, 1)
     lo, hi = spread(r, k, 1)
     v = r["total"][k] * scale
     out = [("| layer | area [cm²] | sensors | hits / BX / cm² | fired px / BX / cm² | 10% sensor: fired px / BX / cm² "
@@ -647,7 +770,7 @@ def area_table(r, scale, k, unit="BX"):
     for l in range(NL):
         out.append(f"| {l} | {AREA_CM2[l]:,.1f} | {SENSORS[l]} | {v[0][l] / AREA_CM2[l]:.3g} | {v[1][l] / AREA_CM2[l]:.3g} "
                    f"| {lo[l] * scale / SENSOR_CM2[l]:.3g} | {hi[l] * scale / SENSOR_CM2[l]:.3g} "
-                   f"| {hs[l] * scale / SENSOR_CM2[l]:.3g} | {ps[l] * scale / SENSOR_CM2[l]:.3g} ({int(ps[l])} raw) "
+                   f"| {hs[l] * scale / SENSOR_CM2[l]:.3g} | {ps[l] * scale / SENSOR_CM2[l]:.3g} ({int(round(pn[l]))} raw) "
                    f"| {v[1][l] / SENSORS[l]:.3g} | {ps[l] * scale:.3g} | {pmod[l] * scale:.3g} "
                    f"| {v[1][l] / NPIX[l]:.2e} | {ps[l] * scale / SENSOR_PIX[l]:.2e} |")
     return out
@@ -669,11 +792,11 @@ def cmd_plot(args):
             one_plot(plt, v[q], e[q], f"{name}: {QNAME[q]} per {unit}", f"{sub}, {cut}",
                      ("SimTrackerHits" if q == 0 else "distinct fired pixels") + f" per {unit} (whole layer)", d / (stem + suffix), args.opaque)
         for q, stem in ((0, f"h_hits_per_{unit}_per_cm2_x_layer"), (1, f"h_fired_pixels_per_{unit}_per_cm2_x_layer")):
-            raw, _ = peaks(r, k, q)
+            raw, _ = peaks(r, k, q); perr, pn = peak_stat(r, k, q)
             band = drawable_band(r, k, q, scale / np.array(SENSOR_CM2))
-            density_plot(plt, v[q] / AREA_CM2, e[q] / AREA_CM2, raw * scale / SENSOR_CM2, np.sqrt(raw) * scale / SENSOR_CM2, band,
+            density_plot(plt, v[q] / AREA_CM2, e[q] / AREA_CM2, raw * scale / SENSOR_CM2, perr * scale / SENSOR_CM2, band,
                          f"{name}: {QNAME[q]} per {unit} per cm²", f"{sub}, {cut}", f"{QAXIS[q]} per {unit} per cm²",
-                         d / (stem + suffix), args.opaque, peak_raw=raw)
+                         d / (stem + suffix), args.opaque, peak_raw=pn)
     tlist = [t for t in r["thr"] if not args.plot_thresholds or any(abs(t - x) < 1e-9 for x in args.plot_thresholds)]
     ks = [(i, kthr(r, t)) for i, t in enumerate(tlist) if t >= args.valid_from_kev - 1e-9]
     for q, stem in ((0, "h_avg_hits_x_layer_thresholds"), (1, "h_avg_firing_cells_x_layer_thresholds")):
@@ -682,6 +805,9 @@ def cmd_plot(args):
                           ("SimTrackerHits" if q == 0 else "distinct fired pixels") + f" per {unit} (whole layer)", d / stem, args.opaque,
                           ntot_thr=len(tlist))
     md = [f"# {label}", "", f"{r['events']:,} events from `{r['simdir']}`; per-{unit} scale factor {scale:.6g}."]
+    if r["parts"]:
+        md[2] = (f"Sum of {r['parts']} weighted productions, {r['events_raw']:,} events in total; the contribution of each one "
+                 f"is in `combine.md`.")
     if signal:
         md += [f"One event is one physics event, not a bunch crossing: average per BX = per event × {args.events_per_bx:g}",
                f"(events per bunch crossing = luminosity × cross-section / bunch-crossing rate), i.e. one event every",
@@ -706,7 +832,7 @@ def cmd_plot(args):
     (d / "hits_per_layer.csv").write_text("\n".join(csv) + "\n")
     (d / "meta.json").write_text(json.dumps({"label": label, "short": name, "weight": args.weight, "ntot": args.ntot, "scale": scale,
                                              "unit": unit, "events_per_bx": args.events_per_bx,
-                                             "valid_from_kev": args.valid_from_kev}, indent=1) + "\n")
+                                             "valid_from_kev": args.valid_from_kev, "combined": r["parts"]}, indent=1) + "\n")
     print("\n".join(md)); print(f"[plot] -> {d}/h_*_x_layer*.png|pdf")
 
 
@@ -732,8 +858,8 @@ def cmd_compare(args):
                 v, e = r["total"][k, q] * m["scale"], r["err"][k, q] * m["scale"]
                 if per_area:
                     v, e = v / AREA_CM2, e / AREA_CM2
-                    raw, _ = peaks(r, k, q)
-                    peak = (raw * m["scale"] / SENSOR_CM2, np.sqrt(raw) * m["scale"] / SENSOR_CM2, raw)
+                    raw, _ = peaks(r, k, q); perr, pn = peak_stat(r, k, q)
+                    peak = (raw * m["scale"] / SENSOR_CM2, perr * m["scale"] / SENSOR_CM2, pn)
                     band = drawable_band(r, k, q, m["scale"] / np.array(SENSOR_CM2))
             if m.get("events_per_bx"):                   # physics signal: one event, and its average over the crossings
                 f = m["events_per_bx"]
@@ -744,25 +870,35 @@ def cmd_compare(args):
                 curves.append(dict(label=m["short"], v=v, e=e, color=SERIES[ci % len(SERIES)], ls="-", group=0, peak=peak, band=band))
                 ci += 1
         return curves
+    is_std = [t <= STD_MAX_KEV + 1e-9 for t in thr]
     for stem, q, per_area in kinds:
         sets = [curve_set(t, q, per_area) for t in thr]
-        allv = np.concatenate([c["v"] for cs in sets for c in cs] + [c["peak"][0] for cs in sets for c in cs if c.get("peak") is not None])
-        allv = allv[np.isfinite(allv) & (allv > 0)]
-        ylim = (allv.min(), allv.max())                                 # same axis for every threshold
+        def span(use):                                                  # same axis for every threshold of a range
+            allv = np.concatenate([c["v"] for cs, u in zip(sets, use) if u for c in cs]
+                                  + [c["peak"][0] for cs, u in zip(sets, use) if u for c in cs if c.get("peak") is not None])
+            allv = allv[np.isfinite(allv) & (allv > 0)]
+            return allv.min(), allv.max()
+        ylim_std, ylim_all = span(is_std), span([True] * len(thr))      # thresholds beyond STD_MAX_KEV get the wider axis
         unit = " per BX per cm²" if per_area else " per BX"
         title = QNAME[q].capitalize() + unit
         ylabel = (QAXIS[q] if per_area or q == 0 else "distinct fired pixels") + unit + ("" if per_area else " (whole layer)")
-        for k, t in enumerate(thr):
-            if args.plot_thresholds and not any(abs(t - x) < 1e-9 for x in args.plot_thresholds):
-                continue
+        chosen = [k for k, t in enumerate(thr) if not args.plot_thresholds or any(abs(t - x) < 1e-9 for x in args.plot_thresholds)]
+        for k in chosen:                                                # one threshold: plain file name, several: '_thr<n>_<threshold>'
+            t = thr[k]
+            name = stem if len(chosen) == 1 else f"{stem}_{thr_slug(k, t)}"
             compare_plot(plt, sets[k], title, f"{args.sample}, {thr_text(t)}" + (f"; hollow dot: hottest sensor with < {MIN_RAW_PEAK} raw counts" if per_area else ""),
-                         ylabel, ylim, outdir / "compare" / f"{stem}_{thr_slug(k, t)}", args.opaque, style_keys=per_area)
-    scan_plots(plt, rows, outdir / "compare", args.sample, args.opaque)
+                         ylabel, ylim_std if is_std[k] else ylim_all, outdir / "compare" / name, args.opaque, style_keys=per_area)
+    if all(is_std):
+        scan_plots(plt, rows, outdir / "compare", args.sample, args.opaque)
+    else:                                                               # standard range as before, plus the whole ladder
+        scan_plots(plt, [(tag, m, capped(r, STD_MAX_KEV)) for tag, m, r in rows], outdir / "compare", args.sample, args.opaque)
+        scan_plots(plt, rows, outdir / "compare", args.sample, args.opaque, prefix="scan_wide")
     tlist = [t for t in thr if not args.plot_thresholds or any(abs(t - x) < 1e-9 for x in args.plot_thresholds)]
     for q in (1, 0):
         for per_area in (False, True):
-            threshold_panels(plt, rows, idx, tlist, q, per_area, outdir / "compare", args.sample, args.opaque)
-    md = ["# Hits per bunch crossing in the vertex-barrel layers: SR and IPC, own ddsim", "",
+            if len(tlist) > 1:                                          # an overlay needs more than one threshold
+                threshold_panels(plt, rows, idx, tlist, q, per_area, outdir / "compare", args.sample, args.opaque, cols=args.panel_cols)
+    md = ["# Hits per bunch crossing in the vertex-barrel layers: beam backgrounds and signal, own ddsim", "",
           "LCC V106.2 @ Z, own ddsim on MAPS_o1_v01 with the mdi_v2 beam pipe; SimTrackerHits.", "",
           "Layers 0-2 are the inner vertex barrel (25 µm pixels), layers 3-4 the MAPS layers (20 µm pixels).",
           "A hit is one SimTrackerHit of `VertexBarrelCollection`; a fired pixel is a distinct cellID within one",
@@ -770,6 +906,9 @@ def cmd_compare(args):
           "Thresholds: a hit counts if its eDep is above the threshold, a pixel fires if the energy summed over its",
           "hits in the event is above it (3.6 eV per electron). SR numbers are for one bunch passage of ONE beam",
           "(all generator files, weight W per file); errors are statistical (spread of the per-event counts).",
+          "Beam-loss samples (beam-gas bremsstrahlung and Coulomb, Touschek) are the sum of BOTH beams and of the regions",
+          "along the beam line, each weighted with its lost particles per BX (`<tag>/combine.md`); the beam-gas rates",
+          "assume a pessimistic vacuum. IPC is per crossing of the two beams.",
           "A physics signal sample is drawn twice: solid = one event (what a crossing containing that event adds),",
           "dashed = the average over all crossings (per event × events per BX; the legend states how many crossings",
           "pass per event).", ""]
@@ -800,15 +939,20 @@ def cmd_compare(args):
     md += ["## Samples", ""]
     for tag, meta, r in rows:
         norm = (f"1 event = 1 physics event, {meta['events_per_bx']:g} events per BX = one every {1.0 / meta['events_per_bx']:,.0f} crossings" if meta.get("events_per_bx")
-                else f"W = {meta['weight']:g}, NTOT = {meta['ntot']}" if meta["weight"] else "1 event = 1 BX")
-        md.append(f"- `{tag}/`: {meta['label']}; {r['events']:,} events, {norm}, scale {meta['scale']:.6g} per {meta.get('unit', 'BX')}; `{r['simdir']}`")
+                else f"W = {meta['weight']:g}, NTOT = {meta['ntot']}" if meta["weight"]
+                else f"sum of {r['parts']} weighted productions (`{tag}/combine.md`)" if r["parts"] else "1 event = 1 BX")
+        md.append(f"- `{tag}/`: {meta['label']}; {r['events_raw']:,} events, {norm}, scale {meta['scale']:.6g} per {meta.get('unit', 'BX')}; `{r['simdir']}`")
     md += ["", "## Files", "",
-           "- `compare/<quantity>_thr<n>_<threshold>` (.png, .pdf): all samples on one log axis, one file per plotted threshold",
-           "  (`thr0_none` = no threshold), identical axis range within a quantity; quantities `hits_per_layer`,",
-           "  `fired_pixels_per_layer`, `hits_per_BX_per_cm2`, `fired_pixels_per_BX_per_cm2`",
-           "- `compare/thresholds_{fired_pixels,hits}_{per_layer,per_BX_per_cm2}`: one panel per sample with the plotted thresholds overlaid",
+           "- `compare/<quantity>` (.png, .pdf): all samples on one log axis, no threshold; quantities `hits_per_layer`,",
+           "  `fired_pixels_per_layer`, `hits_per_BX_per_cm2`, `fired_pixels_per_BX_per_cm2`. Realistic thresholds (up to 1000",
+           "  electrons) change these by less than 3 %, except SR, which loses one third at the first step (50 electrons): see",
+           "  the scan plots. `compare --plot-thresholds 0 0.36 1 1.8` makes one file per threshold (`<quantity>_thr<n>_<threshold>`)",
+           "  and the overlays `compare/thresholds_*`",
            "- `compare/scan_{fired_pixels,hits}_per_layer_{absolute,fraction}` and `scan_*_per_BX_per_cm2_absolute`: counts against",
-           "  threshold for every scanned threshold, one panel per layer; `fraction` = relative to the sample's own no-threshold value",
+           "  threshold up to 1000 electrons (3.6 keV), one panel per layer; `fraction` = relative to the sample's own no-threshold value",
+           "- `compare/scan_wide_*`: the same for the whole ladder (up to 100 keV), threshold in keV on a log axis; a dotted line to a",
+           "  triangle on the axis marks the threshold from which a sample has no count left. The typical deposit is 10-35 keV, so",
+           "  thresholds above about 10 keV cut the signal as much as the backgrounds: they show the spectra, not operating points",
            "- `<tag>/h_avg_hits_x_layer`, `<tag>/h_avg_firing_cells_x_layer`: one sample, per layer, linear axis",
            "- `<tag>/h_hits_per_BX_per_cm2_x_layer`, `<tag>/h_fired_pixels_per_BX_per_cm2_x_layer`: one sample, layer average, 10-90% range of",
            "  the sensors and hottest sensor",
@@ -818,6 +962,84 @@ def cmd_compare(args):
            "- made by `fcc_maps_wrapper_pixesl/analysis/hits_per_layer.py` (scan, plot, compare, sensors, map)", ""]
     (outdir / "README.md").write_text("\n".join(md))
     print(f"[compare] -> {outdir}/compare/, README.md")
+
+
+# ---------------------------------------------------------------- combination
+def cmd_combine(args):
+    """Sum of weighted productions, e.g. the regions along the beam line and the two beams of a beam-loss source:
+    per BX = sum over productions of total x weight / events, weight = lost particles per BX of that production."""
+    outdir = Path(args.outdir)
+    rows = []
+    for item in args.parts:
+        tag, _, w = item.rpartition("=")
+        if not tag:
+            sys.exit(f"--parts wants TAG=WEIGHT, got '{item}'")
+        d = np.load(outdir / tag / "counts.npz", allow_pickle=False)
+        n = int(d["events"].sum())
+        if n == 0:
+            sys.exit(f"{tag}: no events")
+        t = d["total"]
+        rows.append(dict(tag=tag, w=float(w), n=n, f=float(w) / n, t=t, var=np.clip(d["sum2"] - t * t / n, 0, None),
+                         hit=d["events_hit"] if "events_hit" in d else None, d=d))
+    thr = rows[0]["d"]["thresholds_kev"]; enc = str(rows[0]["d"]["encoding"]); nk = len(thr)
+    for r in rows:
+        if len(r["d"]["thresholds_kev"]) != nk or not np.allclose(r["d"]["thresholds_kev"], thr) or str(r["d"]["encoding"]) != enc:
+            sys.exit(f"{r['tag']}: thresholds or cellID encoding differ from {rows[0]['tag']}")
+    tot = np.zeros((nk, 2, NL)); var = np.zeros((nk, 2, NL)); pvar = np.zeros((nk, 2, NL)); other = 0
+    sens: dict[int, list] = {}
+    for r in rows:
+        f = r["f"]
+        tot += r["t"] * f; var += r["var"] * f * f; pvar += r["t"] * f * f; other += int(r["d"]["other_layers"])
+        for key, c in zip(r["d"]["sensor_keys"].tolist(), r["d"]["sensor_counts"]):
+            acc = sens.get(key)
+            if acc is None:
+                acc = sens[key] = [np.zeros((nk, 2)), np.zeros((nk, 2))]
+            acc[0] += c * f; acc[1] += c * f * f
+    keys = np.array(sorted(sens), dtype=np.uint64)
+    out = outdir / args.tag; out.mkdir(parents=True, exist_ok=True)
+    empty = np.zeros((0, nk, 2))
+    np.savez_compressed(out / "counts.npz", files=np.array([r["tag"] for r in rows]), events=np.array([1]),
+                        events_raw=sum(r["n"] for r in rows), total=tot, sum2=var + tot * tot, err=np.sqrt(var), total_var=pvar,
+                        thresholds_kev=thr, sensor_keys=keys,
+                        sensor_counts=np.stack([sens[int(k)][0] for k in keys]) if len(keys) else empty,
+                        sensor_var=np.stack([sens[int(k)][1] for k in keys]) if len(keys) else empty,
+                        other_layers=other, encoding=enc, simdir=f"combination of {len(rows)} productions", n_parts=len(rows),
+                        part_weights=np.array([r["w"] for r in rows]), part_events=np.array([r["n"] for r in rows]))
+    label = args.label or args.tag
+    have_hit = all(r["hit"] is not None for r in rows)
+    md = [f"# {label}: sum of {len(rows)} productions", "",
+          "per BX = Σ over the productions of (count × weight / events); weight = lost particles per BX that the production",
+          "stands for (rate of its region and beam / bunch-crossing rate). Errors: spread of the per-event counts, added in",
+          "quadrature. A production without any hit contributes 0 ± 0; its 95% CL upper limit is 3.0 × weight / events",
+          "bunch crossings with a hit, converted with the mean count per hit event of the productions that have hits",
+          "(limits added linearly).", ""]
+    if have_hit:
+        frac = sum(r["hit"][NL] * r["f"] for r in rows)
+        md += [f"Bunch crossings with at least one vertex-barrel hit from this source: {frac:.3g} (one in {1 / frac:,.0f})." if frac > 0
+               else "No event with a vertex-barrel hit in any production.", ""]
+    k1 = next((k for k, t in enumerate(thr) if abs(t - args.thr_kev) < 1e-9), None)
+    for q, k in ((1, 0), (1, k1), (0, 0)):
+        if k is None:
+            continue
+        md += [f"## {QNAME[q].capitalize()} per BX, {thr_text(float(thr[k]))}", "",
+               "| production | weight [/BX] | events | events with a hit | L0 | L1 | L2 | L3 | L4 |", "|---|---|---|---|---|---|---|---|---|"]
+        for r in rows:
+            v, e = r["t"][k, q] * r["f"], np.sqrt(r["var"][k, q]) * r["f"]
+            md.append(f"| `{r['tag']}` | {r['w']:.4g} | {r['n']:,} | {int(r['hit'][NL]) if r['hit'] is not None else '?'} | "
+                      + " | ".join(pm(a, b) for a, b in zip(v, e)) + " |")
+        md.append(f"| **sum** | {sum(r['w'] for r in rows):.4g} | {sum(r['n'] for r in rows):,} | "
+                  f"{int(sum(r['hit'][NL] for r in rows)) if have_hit else '?'} | "
+                  + " | ".join(f"**{pm(a, b)}**" for a, b in zip(tot[k, q], np.sqrt(var[k, q]))) + " |")
+        if have_hit:
+            lim = []
+            for l in range(NL):
+                nh = sum(r["hit"][l] for r in rows)
+                missing = sum(3.0 * r["f"] for r in rows if r["hit"][l] == 0)
+                lim.append("-" if missing == 0 else "n/a" if nh == 0 else f"< {missing * sum(r['t'][k, q, l] for r in rows) / nh:.2g}")
+            md.append("| 95% CL limit of the productions without a hit in that layer | | | | " + " | ".join(lim) + " |")
+        md.append("")
+    (out / "combine.md").write_text("\n".join(md))
+    print("\n".join(md)); print(f"[combine] -> {out}/counts.npz, combine.md   (next: plot --tag {args.tag})")
 
 
 # ---------------------------------------------------------------- sensor map
@@ -953,9 +1175,18 @@ def main():
     c = sub.add_parser("compare", parents=[common], help="several productions on one log axis, every threshold, + README.md")
     c.add_argument("--tags", nargs="+", required=True)
     c.add_argument("--sample", default="LCC V106.2 @ Z, SR for one beam", help="grey line under the title of the comparison plots")
-    c.add_argument("--plot-thresholds", type=float, nargs="*", default=list(PLOT_THRESHOLDS_KEV),
-                   help="thresholds [keV] that get their own comparison plots (empty list = all scanned thresholds)")
+    c.add_argument("--plot-thresholds", type=float, nargs="*", default=list(COMPARE_THRESHOLDS_KEV),
+                   help="thresholds [keV] of the per-layer comparison plots (default: no threshold only; several: one file each "
+                        "and the 'thresholds_*' overlays; empty list = all scanned thresholds)")
     c.set_defaults(func=cmd_compare)
+    c.add_argument("--panel-cols", type=int, default=0,
+                   help="'thresholds_*' overlays as a compact grid of this many columns (for slides; one wide row when >= the number of samples); 0 = one row with the numbers")
+    b = sub.add_parser("combine", parents=[common], help="sum of weighted productions (beam losses: regions along the beam line, both beams)")
+    b.add_argument("--tag", required=True, help="tag of the combination (then 'plot --tag' without --weight)")
+    b.add_argument("--parts", nargs="+", required=True, metavar="TAG=WEIGHT",
+                   help="scanned production and its weight = lost particles per BX it stands for (R_region / f_BX)")
+    b.add_argument("--label", default="", help="title of combine.md")
+    b.set_defaults(func=cmd_combine)
     g = sub.add_parser("sensors", parents=[common], help="mean hit position of every sensor (once, from a sample that hits them all)")
     g.add_argument("simdir", help="directory with *.edm4hep.root")
     g.add_argument("--workers", type=int, default=6)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the 6 Oct 2026 MAPS/PixESL follow-up deck (2026_10_06_MAPS.pptx) on the BNL template of 2026_08_04_MAPS.pptx.
+"""Build the 6 Oct 2026 MAPS/PixESL follow-up deck (Presentations/MAPS/2026_10_06/2026_10_06_MAPS.pptx) on the BNL template Presentations/MAPS/2026_08_04/2026_08_04_MAPS.pptx.
 
 Content: documents/BIB_LCC_FOLLOWUP_SLIDES_TEXT.md (13 slides + the appendix table as 2 backup slides); plots from
 outputs/BIB/plots_LCC_truth/ and fcc_maps_wrapper_pixesl/results/bib_ipc_lcc_truth/event_displays/.
@@ -14,8 +14,8 @@ from pptx.oxml.ns import qn
 from pptx.oxml import parse_xml
 
 WS = Path("/gpfs/mnt/gpfs01/usfcc/ali3/FCCWorkplace")
-TEMPLATE = WS / "2026_08_04_MAPS.pptx"
-OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else WS / "2026_10_06_MAPS.pptx"
+TEMPLATE = WS / "Presentations/MAPS/2026_08_04/2026_08_04_MAPS.pptx"
+OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else WS / "Presentations/MAPS/2026_10_06/2026_10_06_MAPS.pptx"
 # moved out of outputs/BIB on 2026-11-06 (track-A results archived)
 ARCH = Path("/gpfs/mnt/gpfs01/usfcc/MAPS_storage/BIB_derived/archive/outputs_BIB_2026-11-06/trackA")
 P_TRUTH = ARCH / "plots_LCC_truth"

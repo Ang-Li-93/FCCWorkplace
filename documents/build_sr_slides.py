@@ -2,8 +2,8 @@
 """Add the SR-background slides (10 Nov 2026 MAPS meeting) to the user's deck.
 
   v/bin/python documents/build_sr_slides.py [IN.pptx] [OUT.pptx]
-    IN  default Presentations/MAPS/2026_11_10_MAPS_Ang.pptx (kept untouched)
-    OUT default Presentations/MAPS/2026_11_10_MAPS_Ang_SR.pptx
+    IN  default Presentations/MAPS/2026_11_10/2026_11_10_MAPS_Ang.pptx (kept untouched)
+    OUT default Presentations/MAPS/2026_11_10/2026_11_10_MAPS_Ang_SR.pptx
 
 Five "Title Only" slides (chain + normalisation, hits vs pixels, then plot + short bullets, BNL template style of the existing slides) are inserted before the
 "Backup" section slide; of the IPC event-display slides only the first KEEP_DISPLAYS stay in the main part, the others
@@ -22,8 +22,8 @@ from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
 WS = Path("/gpfs/mnt/gpfs01/usfcc/ali3/FCCWorkplace")
-_orig = WS / "Presentations/MAPS/2026_11_10_MAPS_Ang.pptx"
-_work = WS / "Presentations/MAPS/2026_11_10_MAPS_Ang_SR.pptx"
+_orig = WS / "Presentations/MAPS/2026_11_10/2026_11_10_MAPS_Ang.pptx"
+_work = WS / "Presentations/MAPS/2026_11_10/2026_11_10_MAPS_Ang_SR.pptx"
 IN = Path(sys.argv[1]) if len(sys.argv) > 1 else (_orig if _orig.exists() else _work)
 OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else _work
 GEN_TITLES = {"Simulation chain and normalisation", "Hits versus fired pixels", "SR vs IPC: fired pixels per BX",
@@ -239,8 +239,8 @@ s = new_slide("Hits versus fired pixels",
               "one hit per pixel: IPC L0 27.86 hits vs 26.82 pixels, Z->qq 25.7 vs 25.4 per event. The official bib-studies / "
               "A. Ilg plots count hits; occupancy and data rate are about pixels. Charge sharing between pixels is not simulated: a "
               "real cluster would be 2-4 pixels per crossing track.")
-picture(s, H / "compare/hits_per_layer_thr0_none.png", 0.30, 0.98, 5.95, "Hits per BX")
-picture(s, H / "compare/fired_pixels_per_layer_thr0_none.png", 6.55, 0.98, 5.95, "Fired pixels per BX")
+picture(s, H / "compare/hits_per_layer.png", 0.30, 0.98, 5.95, "Hits per BX")
+picture(s, H / "compare/fired_pixels_per_layer.png", 6.55, 0.98, 5.95, "Fired pixels per BX")
 caption(s, 0.35, 5.25, 12.3, "Left: SimTrackerHits per BX per layer.  Right: distinct fired pixels per BX per layer.  Same samples, no threshold.")
 bullets(s, 0.45, 5.55, 6.2, 1.6, [
     "Hit = one Geant4 SimTrackerHit: one particle through one sensor",
@@ -264,7 +264,7 @@ s = new_slide("SR vs IPC: fired pixels per BX",
               "the absolute halo scale. Z->qq: 10,000 WHIZARD events with the same settings; 1.15e-3 events per crossing for "
               "L = 1.4e36, sigma = 30.4 nb, 37.04 MHz (luminosity of the LCC lattice to be confirmed). "
               "All numbers: angli-share.web.cern.ch/FCC/MAPS/BIB_LCC/")
-picture(s, H / "compare/fired_pixels_per_layer_thr0_none.png", 0.30, 1.00, 6.95, "Fired pixels per BX per layer")
+picture(s, H / "compare/fired_pixels_per_layer.png", 0.30, 1.00, 6.95, "Fired pixels per BX per layer")
 caption(s, 0.35, 6.05, 6.9, "Fired pixels per BX per layer, no threshold. SR: one bunch passage of one beam. Z→qq: solid = one event, dashed = average per BX.")
 bullets(s, 7.45, 1.05, 5.55, 5.9, [
     "Setup",
@@ -290,7 +290,7 @@ s = new_slide("Per cm² and per sensor",
               "2-4.5. Map: layer 0 sensors at phi = +-90 deg see 2.6x the sensors at phi = 0/180; L1-L4 are hotter on the "
               "upstream side of this beam. The core sample is 6.5% of one bunch (436 raw fired pixels in total): no per-sensor "
               "statement possible; we stay with the central samples.")
-picture(s, H / "compare/fired_pixels_per_BX_per_cm2_thr0_none.png", 0.30, 1.00, 6.50, "Fired pixels per BX per cm2")
+picture(s, H / "compare/fired_pixels_per_BX_per_cm2.png", 0.30, 1.00, 6.50, "Fired pixels per BX per cm2")
 caption(s, 0.35, 5.75, 6.4, "Layer average, 10–90 % of the sensors (band), hottest sensor (dot; hollow = < 20 raw counts).")
 picture(s, H / "sr_halo/map_fired_pixels_per_BX_per_cm2.png", 6.95, 1.00, 6.15, "Halo sensor map")
 caption(s, 7.0, 3.32, 6.1, "SR halo: each sensor relative to its layer average (z vs φ).")
@@ -313,8 +313,8 @@ s = new_slide("Thresholds and origin of the hits",
               "primary photon by photo-absorption; P(hit) 1.7e-7 below 10 keV, 9e-5 at 10-30, 2.4e-4 at 30-100, 3e-4 above 100 keV, "
               "the same for core and halo. Core: 2.47e9 photons per bunch, 98.3% below 10 keV. Halo: 5.75e8, 66% above 10 keV. "
               "IPC: 1,125 e+- per crossing, 4% leave a hit. Own IPC vs central at 1 keV: 0.272/0.484 vs 0.259/0.445 px per BX (L3/L4).")
-picture(s, H / "compare/thresholds_fired_pixels_per_layer.png", 0.30, 0.95, 12.70, "Thresholds compared")
-caption(s, 0.35, 4.90, 12.6, "Fired pixels per BX per layer for no threshold, 100, 278 and 500 electrons; one panel per sample (Z→qq per event).")
+picture(s, H / "compare/scan_fired_pixels_per_layer_absolute.png", 0.30, 0.95, 12.70, "Thresholds compared")
+caption(s, 0.35, 4.90, 12.6, "Fired pixels per BX against threshold, 0 to 1000 electrons; one panel per layer (Z→qq: solid per event, dashed per BX).")
 bullets(s, 0.40, 5.20, 4.05, 1.9, [
     "Threshold",
     (1, "halo pixels: −33 % by 100 e⁻, flat to 1000 e⁻"),
